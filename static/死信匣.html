@@ -29,6 +29,11 @@
     </header>
 
 <section class="卷">
+  <h2>死信口径</h2>
+  <p class="说明">对端回限流信号的尝试走<b>降速续传</b>，影子记「限流降速」，<b>未进死信</b>；只有信号解除后的真失败、重试耗尽才晋升本匣。</p>
+  <p class="说明" id="降速态"></p>
+</section>
+<section class="卷">
   <label>事件号</label><input id="事件号"/>
   <p class="消息" id="消息"></p>
   <button class="按钮" type="button" id="重投钮">死信重投</button>
@@ -46,6 +51,11 @@ async function 刷表() {
     const tr = 投递台.行('<td>'+投递台.安全文本(r.死信号)+'</td><td>'+投递台.安全文本(r.事件号)+'</td><td>'+投递台.安全文本(r.端点键)+'</td><td>'+投递台.安全文本(r.失败次数)+'</td><td>'+投递台.安全文本(r.末次原因)+'</td><td></td>');
     tr.children[5].appendChild(投递台.徽章(r.状态)); tb.appendChild(tr);
   }
+  const eps = await 投递台.getJSON('/api/端点');
+  const 降 = eps.filter(e => e.限流状态 === '降速中');
+  document.getElementById('降速态').textContent = 降.length
+    ? '降速续传端点：' + 降.map(e => `${e.端点键} 间隔 ${e.当前间隔秒} 秒，限流尝试不进死信`).join('；')
+    : '无降速中端点，限流信号均已恢复';
 }
 document.getElementById('重投钮').onclick = async () => {
   try {

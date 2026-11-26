@@ -4,7 +4,7 @@ import hmac
 import uuid
 from app.db import 连接
 from app.services.时间 import 此刻
-from app.services import 签名目录
+from app.services import 签名目录, 限流
 
 
 def _签名(密钥版本: str, 事件号: str, 摘要: str) -> str:
@@ -13,8 +13,15 @@ def _签名(密钥版本: str, 事件号: str, 摘要: str) -> str:
     return hmac.new(key, raw, hashlib.sha256).hexdigest()[:24]
 
 
-def 投递一次(事件号: str, 强制失败: bool = False) -> dict:
-    """对事件执行一次签名投递。本地模拟：默认成功；强制失败或端点停用则记失败。"""
+def 投递一次(事件号: str, 强制失败: bool = False, 限流信号: bool = False, **kw) -> dict:
+    """对事件执行一次签名投递。本地模拟：默认成功；强制失败或端点停用则记失败。
+
+    限流信号=True（别名 限流=True）：对端回了限流，降速续传——影子尝试记
+    「限流降速」，不计失败、不晋升死信，事件留在投递中，按端点当前（降速后）
+    间隔续传。
+    """
+    if kw.get("限流") is not None:
+        限流信号 = 限流信号 or bool(kw["限流"])
     t = 此刻()
     尝试号 = f"TRY-{uuid.uuid4().hex[:10]}"
     conn = 连接()
@@ -29,6 +36,23 @@ def 投递一次(事件号: str, 强制失败: bool = False) -> dict:
             raise ValueError("端点缺失")
         if int(ep["启用"]) != 1:
             raise ValueError("端点停用")
+        sig = _签名(ep["密钥版本"], 事件号, ev["载荷摘要"])
+        if 限流信号:
+            # 降速续传：账册在降速中才认；间隔读端点上的当前间隔（降速后的读引用）
+            if not 限流.在降速(ev["端点键"]):
+                raise ValueError("端点未处于降速中，不能按限流续传")
+            间隔 = int(ep["当前间隔秒"])
+            conn.execute(
+                "INSERT INTO 投递尝试(尝试号,事件号,端点键,签名摘要,状态,响应码,说明,投递时,限流) "
+                "VALUES (?,?,?,?,?,?,?,?,1)",
+                (尝试号, 事件号, ev["端点键"], sig, "限流降速", 429, f"对端限流，降速续传 间隔{间隔}秒", t),
+            )
+            conn.execute("UPDATE 事件 SET 状态=?, 更新时=? WHERE 事件号=?", ("投递中", t, 事件号))
+            conn.execute("INSERT INTO 操作留痕(时刻,操作,事件号,详情) VALUES (?,?,?,?)",
+                         (t, "限流降速续传", 事件号, f"{尝试号} 间隔{间隔}秒 未进死信"))
+            conn.commit()
+            return {"尝试号": 尝试号, "状态": "限流降速", "事件状态": "投递中",
+                    "降速间隔秒": 间隔, "签名摘要": sig}
         规 = 签名目录.签名规()
         最大 = int(规.get("最大重试") or 3)
         sig = _签名(ep["密钥版本"], 事件号, ev["载荷摘要"])
@@ -41,7 +65,7 @@ def 投递一次(事件号: str, 强制失败: bool = False) -> dict:
             成功 = False
         if 成功:
             conn.execute(
-                "INSERT INTO 投递尝试(尝试号,事件号,端点键,签名摘要,状态,响应码,说明,投递时) VALUES (?,?,?,?,?,?,?,?)",
+                "INSERT INTO 投递尝试(尝试号,事件号,端点键,签名摘要,状态,响应码,说明,投递时,限流) VALUES (?,?,?,?,?,?,?,?,0)",
                 (尝试号, 事件号, ev["端点键"], sig, "成功", 200, "投递成功", t),
             )
             conn.execute("UPDATE 事件 SET 状态=?, 更新时=? WHERE 事件号=?", ("已投递", t, 事件号))
@@ -51,7 +75,7 @@ def 投递一次(事件号: str, 强制失败: bool = False) -> dict:
             return {"尝试号": 尝试号, "状态": "成功", "事件状态": "已投递", "签名摘要": sig}
         # 失败
         conn.execute(
-            "INSERT INTO 投递尝试(尝试号,事件号,端点键,签名摘要,状态,响应码,说明,投递时) VALUES (?,?,?,?,?,?,?,?)",
+            "INSERT INTO 投递尝试(尝试号,事件号,端点键,签名摘要,状态,响应码,说明,投递时,限流) VALUES (?,?,?,?,?,?,?,?,0)",
             (尝试号, 事件号, ev["端点键"], sig, "失败", 500, "投递失败", t),
         )
         新失败 = 失败次数 + 1

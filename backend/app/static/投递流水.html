@@ -31,11 +31,13 @@
 <section class="卷">
   <label>事件号</label><input id="事件号" placeholder="EVT-..."/>
   <label><input type="checkbox" id="强制失败"/> 强制失败（测死信）</label>
+  <label><input type="checkbox" id="限流降速"/> 对端限流信号（降速续传，不进死信）</label>
   <p class="消息" id="消息"></p>
   <button class="按钮" type="button" id="投递钮">签名投递一次</button>
   <button class="按钮 次" type="button" id="批量钮">批量重试待投</button>
+  <p class="说明" id="限流速览"></p>
 </section>
-<section class="卷"><div class="表绕"><table><thead><tr><th>尝试号</th><th>事件号</th><th>端点键</th><th>签名摘要</th><th>状态</th><th>响应码</th></tr></thead><tbody id="表"></tbody></table></div></section>
+<section class="卷"><div class="表绕"><table><thead><tr><th>尝试号</th><th>事件号</th><th>端点键</th><th>签名摘要</th><th>状态</th><th>响应码</th><th>说明</th></tr></thead><tbody id="表"></tbody></table></div></section>
 
   </main>
 
@@ -44,9 +46,15 @@ async function 刷表() {
   const rows = await 投递台.getJSON('/api/投递');
   const tb = document.getElementById('表'); tb.innerHTML='';
   for (const r of rows) {
-    const tr = 投递台.行('<td>'+投递台.安全文本(r.尝试号)+'</td><td>'+投递台.安全文本(r.事件号)+'</td><td>'+投递台.安全文本(r.端点键)+'</td><td>'+投递台.安全文本(r.签名摘要)+'</td><td></td><td>'+投递台.安全文本(r.响应码)+'</td>');
-    tr.children[4].appendChild(投递台.徽章(r.状态)); tb.appendChild(tr);
+    const tr = 投递台.行('<td>'+投递台.安全文本(r.尝试号)+'</td><td>'+投递台.安全文本(r.事件号)+'</td><td>'+投递台.安全文本(r.端点键)+'</td><td>'+投递台.安全文本(r.签名摘要)+'</td><td></td><td>'+投递台.安全文本(r.响应码)+'</td><td>'+投递台.安全文本(r.说明||'')+'</td>');
+    const 态 = r.状态 === '限流降速' ? '降速续传' : r.状态;
+    tr.children[4].appendChild(投递台.徽章(态)); tb.appendChild(tr);
   }
+  const eps = await 投递台.getJSON('/api/端点');
+  const 降 = eps.filter(e => e.限流状态 === '降速中');
+  document.getElementById('限流速览').textContent = 降.length
+    ? '降速续传中：' + 降.map(e => `${e.端点键} 当前间隔 ${e.当前间隔秒} 秒（原速 ${e.原速间隔秒} 秒），未进死信`).join('；')
+    : '端点均已恢复原速';
 }
 document.getElementById('投递钮').onclick = async () => {
   const 消息 = document.getElementById('消息');
@@ -54,6 +62,7 @@ document.getElementById('投递钮').onclick = async () => {
     const rep = await 投递台.postJSON('/api/投递', {
       事件号: document.getElementById('事件号').value,
       强制失败: document.getElementById('强制失败').checked,
+      限流信号: document.getElementById('限流降速').checked,
     });
     消息.textContent = JSON.stringify(rep);
     await 刷表();

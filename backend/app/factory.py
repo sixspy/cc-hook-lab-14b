@@ -4,7 +4,7 @@ from pathlib import Path
 from flask import Flask, jsonify, redirect, request, send_from_directory
 
 from app import seed
-from app.services import 会话, 入队, 投递, 死信, 重试, 互证, 端点, 夹具, 说明, 签名目录
+from app.services import 会话, 入队, 投递, 死信, 重试, 互证, 端点, 夹具, 说明, 签名目录, 限流
 
 _STATIC = Path(__file__).resolve().parent / "static"
 
@@ -97,9 +97,33 @@ def create_app() -> Flask:
     def api_投递():
         body = request.get_json(force=True, silent=True) or {}
         try:
-            return jsonify(投递.投递一次(body["事件号"], bool(body.get("强制失败"))))
+            return jsonify(投递.投递一次(
+                body["事件号"],
+                bool(body.get("强制失败")),
+                bool(body.get("限流信号") or body.get("限流")),
+            ))
         except (KeyError, ValueError) as e:
             return jsonify({"错误": str(e)}), 400
+
+    @app.post("/api/限流信号")
+    def api_限流信号():
+        body = request.get_json(force=True, silent=True) or {}
+        try:
+            return jsonify(限流.收信号(body))
+        except ValueError as e:
+            return jsonify({"错误": str(e)}), 400
+
+    @app.post("/api/限流解除")
+    def api_限流解除():
+        body = request.get_json(force=True, silent=True) or {}
+        try:
+            return jsonify(限流.解除信号(body))
+        except ValueError as e:
+            return jsonify({"错误": str(e)}), 400
+
+    @app.get("/api/限流账册")
+    def api_限流账册():
+        return jsonify(限流.账册(request.args.get("端点键")))
 
     @app.post("/api/投递/批量重试")
     def api_批量重试():

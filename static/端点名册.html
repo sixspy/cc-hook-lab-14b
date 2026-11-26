@@ -36,7 +36,17 @@
   <p class="消息" id="消息"></p>
   <button class="按钮" type="button" id="登记">登记端点</button>
 </section>
-<section class="卷"><div class="表绕"><table><thead><tr><th>端点键</th><th>名称</th><th>回调URL</th><th>密钥版本</th><th>启用</th><th>操作</th></tr></thead><tbody id="表"></tbody></table></div></section>
+<section class="卷">
+  <h2>对端限流 · 降速续传</h2>
+  <p class="说明">对端回限流信号后降速续传，<b>不立刻进死信</b>；降速间隔锁进切流账册，信号解除才回原速。</p>
+  <label>端点键</label><input id="限流端点" placeholder="ep-billing"/>
+  <label>信号号</label><input id="限流信号号" placeholder="RL-..."/>
+  <label>降速间隔秒</label><input id="降速间隔" placeholder="30"/>
+  <p class="消息" id="限流消息"></p>
+  <button class="按钮" type="button" id="收信号钮">收限流信号（降速续传）</button>
+  <button class="按钮 次" type="button" id="解除钮">信号解除（回原速）</button>
+</section>
+<section class="卷"><div class="表绕"><table><thead><tr><th>端点键</th><th>名称</th><th>回调URL</th><th>密钥版本</th><th>启用</th><th>限流态</th><th>当前间隔(秒)</th><th>原速间隔(秒)</th><th>操作</th></tr></thead><tbody id="表"></tbody></table></div></section>
 
   </main>
 
@@ -45,12 +55,15 @@ async function 刷表() {
   const rows = await 投递台.getJSON('/api/端点');
   const tb = document.getElementById('表'); tb.innerHTML='';
   for (const r of rows) {
-    const tr = 投递台.行('<td>'+投递台.安全文本(r.端点键)+'</td><td>'+投递台.安全文本(r.名称)+'</td><td>'+投递台.安全文本(r.回调URL)+'</td><td>'+投递台.安全文本(r.密钥版本)+'</td><td></td><td></td>');
+    const tr = 投递台.行('<td>'+投递台.安全文本(r.端点键)+'</td><td>'+投递台.安全文本(r.名称)+'</td><td>'+投递台.安全文本(r.回调URL)+'</td><td>'+投递台.安全文本(r.密钥版本)+'</td><td></td><td></td><td></td><td></td><td></td>');
     tr.children[4].appendChild(投递台.徽章(r.启用 ? '启用' : '停用'));
+    tr.children[5].appendChild(投递台.徽章(r.限流状态 === '降速中' ? '降速续传' : '已恢复'));
+    tr.children[6].textContent = r.当前间隔秒;
+    tr.children[7].textContent = r.原速间隔秒;
     const btn = document.createElement('button'); btn.className='按钮 次'; btn.type='button';
     btn.textContent = r.启用 ? '停用' : '启用';
     btn.onclick = async () => { await 投递台.postJSON('/api/端点/启用', {端点键:r.端点键, 启用: !r.启用}); await 刷表(); };
-    tr.children[5].appendChild(btn); tb.appendChild(tr);
+    tr.children[8].appendChild(btn); tb.appendChild(tr);
   }
 }
 document.getElementById('登记').onclick = async () => {
@@ -64,6 +77,31 @@ document.getElementById('登记').onclick = async () => {
     document.getElementById('消息').textContent = '已登记';
     await 刷表();
   } catch (e) { document.getElementById('消息').textContent = e.message; }
+};
+document.getElementById('收信号钮').onclick = async () => {
+  const 消息 = document.getElementById('限流消息');
+  try {
+    const rep = await 投递台.postJSON('/api/限流信号', {
+      端点键: document.getElementById('限流端点').value,
+      信号号: document.getElementById('限流信号号').value,
+      降速间隔秒: Number(document.getElementById('降速间隔').value),
+    });
+    消息.style.color = '';
+    消息.textContent = '降速续传中，当前间隔 ' + rep.当前间隔秒 + ' 秒，未进死信';
+    await 刷表();
+  } catch (e) { 消息.textContent = e.message; }
+};
+document.getElementById('解除钮').onclick = async () => {
+  const 消息 = document.getElementById('限流消息');
+  try {
+    const rep = await 投递台.postJSON('/api/限流解除', {
+      端点键: document.getElementById('限流端点').value,
+      信号号: document.getElementById('限流信号号').value,
+    });
+    消息.style.color = '';
+    消息.textContent = '信号解除，已回原速 ' + rep.当前间隔秒 + ' 秒';
+    await 刷表();
+  } catch (e) { 消息.textContent = e.message; }
 };
 刷表();
 </script>

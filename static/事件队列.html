@@ -37,17 +37,23 @@
   <button class="按钮" type="button" id="入队钮">入队（待投）</button>
   <button class="按钮 次" type="button" id="夹具钮">灌夹具样例</button>
 </section>
-<section class="卷"><div class="表绕"><table><thead><tr><th>事件号</th><th>事件类型</th><th>端点键</th><th>载荷摘要</th><th>状态</th></tr></thead><tbody id="表"></tbody></table></div></section>
+<section class="卷"><div class="表绕"><table><thead><tr><th>事件号</th><th>事件类型</th><th>端点键</th><th>端点限流态</th><th>载荷摘要</th><th>状态</th></tr></thead><tbody id="表"></tbody></table></div></section>
 
   </main>
 
 <script>
 async function 刷表() {
-  const rows = await 投递台.getJSON('/api/事件');
+  const [rows, eps] = await Promise.all([
+    投递台.getJSON('/api/事件'),
+    投递台.getJSON('/api/端点'),
+  ]);
+  const 态表 = Object.fromEntries(eps.map(e => [e.端点键, e]));
   const tb = document.getElementById('表'); tb.innerHTML='';
   for (const r of rows) {
-    const tr = 投递台.行('<td>'+投递台.安全文本(r.事件号)+'</td><td>'+投递台.安全文本(r.事件类型)+'</td><td>'+投递台.安全文本(r.端点键)+'</td><td>'+投递台.安全文本(r.载荷摘要)+'</td><td></td>');
-    tr.children[4].appendChild(投递台.徽章(r.状态)); tb.appendChild(tr);
+    const tr = 投递台.行('<td>'+投递台.安全文本(r.事件号)+'</td><td>'+投递台.安全文本(r.事件类型)+'</td><td>'+投递台.安全文本(r.端点键)+'</td><td></td><td>'+投递台.安全文本(r.载荷摘要)+'</td><td></td>');
+    const ep = 态表[r.端点键];
+    tr.children[3].appendChild(投递台.徽章(ep && ep.限流状态 === '降速中' ? '降速续传' : '已恢复'));
+    tr.children[5].appendChild(投递台.徽章(r.状态)); tb.appendChild(tr);
   }
 }
 document.getElementById('入队钮').onclick = async () => {

@@ -17,7 +17,10 @@ CREATE TABLE IF NOT EXISTS 投递端点 (
   回调URL TEXT NOT NULL,
   密钥版本 TEXT NOT NULL DEFAULT 'v1',
   启用 INTEGER NOT NULL DEFAULT 1,
-  说明 TEXT NOT NULL DEFAULT ''
+  说明 TEXT NOT NULL DEFAULT '',
+  原速间隔秒 INTEGER NOT NULL DEFAULT 5,
+  当前间隔秒 INTEGER NOT NULL DEFAULT 5,
+  限流状态 TEXT NOT NULL DEFAULT '已恢复'
 );
 CREATE TABLE IF NOT EXISTS 事件 (
   事件号 TEXT PRIMARY KEY,
@@ -38,9 +41,20 @@ CREATE TABLE IF NOT EXISTS 投递尝试 (
   响应码 INTEGER NOT NULL DEFAULT 0,
   说明 TEXT NOT NULL DEFAULT '',
   投递时 TEXT NOT NULL,
+  限流 INTEGER NOT NULL DEFAULT 0,
   FOREIGN KEY (事件号) REFERENCES 事件(事件号),
   FOREIGN KEY (端点键) REFERENCES 投递端点(端点键)
 );
+CREATE TABLE IF NOT EXISTS 切流账册 (
+  信号号 TEXT PRIMARY KEY,
+  端点键 TEXT NOT NULL,
+  降速间隔秒 INTEGER NOT NULL,
+  原速间隔秒 INTEGER NOT NULL,
+  限流状态 TEXT NOT NULL DEFAULT '降速中',
+  落账时 TEXT NOT NULL,
+  解除时 TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS 切流账册端点 ON 切流账册(端点键, 限流状态);
 CREATE TABLE IF NOT EXISTS 死信 (
   死信号 TEXT PRIMARY KEY,
   事件号 TEXT NOT NULL UNIQUE,
@@ -75,9 +89,25 @@ def 此刻() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _补列(conn) -> None:
+    """老库轻量迁移：CREATE TABLE IF NOT EXISTS 不会给已存在的表补列。"""
+    端点列 = {r["name"] for r in conn.execute("PRAGMA table_info(投递端点)").fetchall()}
+    for 列, 定义 in (
+        ("原速间隔秒", "INTEGER NOT NULL DEFAULT 5"),
+        ("当前间隔秒", "INTEGER NOT NULL DEFAULT 5"),
+        ("限流状态", "TEXT NOT NULL DEFAULT '已恢复'"),
+    ):
+        if 列 not in 端点列:
+            conn.execute(f"ALTER TABLE 投递端点 ADD COLUMN {列} {定义}")
+    尝试列 = {r["name"] for r in conn.execute("PRAGMA table_info(投递尝试)").fetchall()}
+    if "限流" not in 尝试列:
+        conn.execute("ALTER TABLE 投递尝试 ADD COLUMN 限流 INTEGER NOT NULL DEFAULT 0")
+
+
 def 初始化库() -> None:
     conn = 连接()
     conn.executescript(建表)
+    _补列(conn)
     if conn.execute("SELECT COUNT(*) AS c FROM 用户").fetchone()["c"] == 0:
         conn.execute("INSERT INTO 用户(账号,密码哈希,角色) VALUES (?,?,?)", ("admin", "123456", "管理员"))
     if conn.execute("SELECT COUNT(*) AS c FROM 签名规").fetchone()["c"] == 0:

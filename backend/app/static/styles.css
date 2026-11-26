@@ -60,6 +60,9 @@
   }
   .徽章.待投 { background: #fde8c8; color: #9a5700; }
   .徽章.投递中 { background: #dbeafe; color: #1e40af; }
+  .徽章.降速续传 { background: #fef3c7; color: #92400e; }
+  .徽章.限流降速 { background: #fef3c7; color: #92400e; }
+  .徽章.已恢复 { background: #d1fae5; color: var(--好); }
   .徽章.待确认 { background: #fef3c7; color: #92400e; }
   .徽章.已投递 { background: #d1fae5; color: var(--好); }
   .徽章.已作废 { background: #fee2e2; color: var(--险); }
